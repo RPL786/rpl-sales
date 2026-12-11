@@ -91,6 +91,8 @@ app.include_router(v2_today_router)
 app.include_router(v2_visits_router)
 app.include_router(v2_clientlog_router)
 app.include_router(v2_attendance_router)
+from v2.business_intelligence import router as business_intelligence_router
+app.include_router(business_intelligence_router)
 
 if getattr(sys, "frozen", False):
     APP_DIR = Path(sys.executable).resolve().parent
