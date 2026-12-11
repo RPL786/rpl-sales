@@ -179,12 +179,14 @@ def source_id(value):
     return int(value)
 
 
-def person_assignments(cur, person_id, name, teams, window):
-    cur.execute("SELECT COUNT(*) FROM users WHERE LOWER(TRIM(username))=LOWER(TRIM(%s))", (name,))
-    if cur.fetchone()[0] != 1:
-        return {}
+def person_assignments(cur, person_id, teams, window):
+    # user_id is the stable identity key. Historical username is a display
+    # snapshot and can legitimately differ after a rename or normalization.
+    # Requiring both fields to match silently discards valid history and makes
+    # otherwise covered reports unavailable. Never fall back to current team:
+    # complete effective-dated history remains required for historical totals.
     cur.execute("""SELECT team, start_date, end_date FROM user_team_history
-                WHERE user_id = %s AND LOWER(TRIM(username))=LOWER(TRIM(%s))""", (person_id, name))
+                WHERE user_id = %s""", (person_id,))
     known = {name.strip().lower(): id_ for id_, name in teams.items()}
     days = {}
     for team, start, end in cur.fetchall():
@@ -236,6 +238,7 @@ def sales(cur, team, name, window, config):
                     SUM(s.amount::numeric), COUNT(*) FILTER (WHERE s.amount IS NULL)
                 FROM sales_entries s LEFT JOIN import_batches b ON b.id=s.import_id
                 WHERE LOWER(TRIM(s.team))=LOWER(TRIM(%s)) AND s.year BETWEEN %s AND %s
+                  AND COALESCE(b.undone_at IS NULL, TRUE)
                   AND (%s OR LOWER(TRIM(s.sales_person))=LOWER(TRIM(%s)))
                 GROUP BY 1, 2, 3, 4 LIMIT 10001""",
                 (team, window[0].year, window[1].year, name is None, name))
@@ -368,7 +371,7 @@ def get_activity(response: Response, company: str = "", salesperson_id: str = ""
         window = date_window(start, end, month, year, timezone, today=stamp.astimezone(PAKISTAN).date())
         manifest = coverage()
         reports = [metric_report(
-            cur, metric, window, person_assignments(cur, id_, people[id_], teams, window), teams, manifest, stamp,
+            cur, metric, window, person_assignments(cur, id_, teams, window), teams, manifest, stamp,
             name=people[id_], salesperson_id=str(id_)) for id_ in ids]
         return envelope(reports=reports) if salesperson_ids else reports[0]
 
@@ -435,7 +438,7 @@ def monthly_targets(response: Response, company: str = "", team_id: str = "", mo
                 continue
             targets.append({"salesperson_id": str(person_id), "unit": unit, "target": encode_amount(value)})
             goals_by_unit[unit] += 1
-            assigned = person_assignments(cur, person_id, username, teams, window)
+            assigned = person_assignments(cur, person_id, teams, window)
             actual = metric_report(cur, "sales", window, {id_: assigned[id_]} if id_ in assigned else {},
                                    teams, manifest, stamp, name=username)
             amount = actual.get("totals", {}).get(unit)

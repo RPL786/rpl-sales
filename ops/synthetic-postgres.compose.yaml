@@ -1,0 +1,32 @@
+services:
+  rpl-synthetic-db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: rpl_synthetic
+      POSTGRES_USER: rpl_synthetic
+      POSTGRES_PASSWORD_FILE: /run/secrets/rpl_synthetic_db_password
+    secrets:
+      - rpl_synthetic_db_password
+    volumes:
+      - rpl_synthetic_pgdata:/var/lib/postgresql/data
+    networks:
+      - rpl_synthetic_internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rpl_synthetic -d rpl_synthetic"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+
+secrets:
+  rpl_synthetic_db_password:
+    file: ${RPL_SYNTHETIC_DB_PASSWORD_FILE:?point to a private synthetic-only password file}
+
+volumes:
+  rpl_synthetic_pgdata:
+    name: rpl-synthetic-postgres-data
+
+networks:
+  rpl_synthetic_internal:
+    name: rpl-synthetic-internal
+    internal: true

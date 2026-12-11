@@ -44,6 +44,7 @@ def app_fixture(tmp_path_factory):
                 roles = (("reporter", "Fixture Reporter", "super_user", ""),
                          ("limited", "Fixture Limited", "team_leader", fixture_names["daily"]),
                          ("person", "Fixture Khurram", "user", fixture_names["daily"]),
+                         ("missing", "Fixture No History", "user", fixture_names["daily"]),
                          ("kg", "Fixture Ali", "user", fixture_names["weight"]),
                          ("legacy", "Fixture Legacy", "user", fixture_names["monthly"]),
                          ("outside", "Outside Person", "user", fixture_names["denied"]))
@@ -52,9 +53,10 @@ def app_fixture(tmp_path_factory):
                     cur.execute("""INSERT INTO users(username,password,role,team)
                                 VALUES (%s,'unused-test-hash',%s,%s) RETURNING id""", (name, role, team))
                     users[key] = cur.fetchone()[0]
-                    if team:
+                    if team and key != "missing":
                         cur.execute("""INSERT INTO user_team_history(user_id,username,team,start_date)
-                                    VALUES (%s,%s,%s,'2024-01-01')""", (users[key], name, team))
+                                    VALUES (%s,%s,%s,'2024-01-01')""",
+                                    (users[key], "Old label" if key == "person" else name, team))
                 for name in ("Fixture Client", "Outside Client"):
                     cur.execute("INSERT INTO clients(name) VALUES (%s)", (name,))
                 cur.execute("INSERT INTO products(name,category) VALUES ('Fixture Product','Synthetic')")
@@ -118,7 +120,8 @@ def test_directory_permissions_and_literal_partial_match(app_fixture, monkeypatc
     assert client.post(ROOT + "/salespeople", headers=HEAD).status_code == 405
     monkeypatch.setenv("RPL_BI_USER_ID", str(users["limited"]))
     directory = get(client, "/salespeople")
-    assert {row["id"] for row in directory["salespeople"]} == {str(users["person"]), str(users["limited"])}
+    assert {row["id"] for row in directory["salespeople"]} == {
+        str(users["person"]), str(users["missing"]), str(users["limited"])}
     response = client.get(ROOT + "/salesperson-activity", headers=HEAD,
                           params={"company": "RESSICHEM", "metric": "sales",
                                   "salesperson_id": str(users["outside"]), **SINGLE})
@@ -137,6 +140,34 @@ def test_sales_uses_verified_units_and_never_midnight_monthly_placeholder(app_fi
     assert day["coverage"] == "unavailable" and "totals" not in day
     annual = get(client, "/salesperson-activity", salesperson_id=users["person"], metric="sales", year="2025")
     assert annual["totals"] == {"bags": "16"} and annual["to"] == "2025-12-31"
+
+
+def test_history_uses_stable_id_and_missing_history_stays_unavailable(app_fixture):
+    client, users, _, _ = app_fixture
+    # Current team membership without dated history cannot certify a past window.
+    missing = get(client, "/salesperson-activity", salesperson_id=users["missing"],
+                  metric="sales", **SINGLE)
+    assert missing["coverage"] == "unavailable" and "totals" not in missing
+    # Historical username is a mutable display label; the stable ID and full
+    # effective-dated team assignment remain sufficient evidence.
+    renamed = get(client, "/salesperson-activity", salesperson_id=users["person"],
+                  metric="visits", **SINGLE)
+    assert renamed["coverage"] == "complete" and renamed["count"] == 2
+
+
+def test_undone_import_rows_do_not_enter_certified_totals(app_fixture):
+    client, users, teams, _ = app_fixture
+    with connect() as db, db.cursor() as cur:
+        cur.execute("""INSERT INTO import_batches(team, filename, layout, undone_at)
+                    VALUES ('Fixture Bags','synthetic-undone.xlsx','date_excel',now()) RETURNING id""")
+        batch = cur.fetchone()[0]
+        cur.execute("""INSERT INTO sales_entries
+                    (team,sales_person,client_name,product,year,month,quantity,entry_date,import_id)
+                    VALUES ('Fixture Bags','Fixture Khurram','Fixture Client','Fixture Product',
+                            2025,'Jan',999,'2025-01-15',%s)""", (batch,))
+    result = get(client, "/team-performance", team_ids=str(teams["daily"]),
+                 metric="sales", **SINGLE)["reports"][0]
+    assert result["coverage"] == "complete" and result["totals"] == {"bags": "12"}
 
 
 def test_visits_followups_targets_and_catalog(app_fixture, monkeypatch):
