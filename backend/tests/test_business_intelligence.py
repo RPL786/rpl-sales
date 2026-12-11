@@ -137,7 +137,8 @@ def test_sales_uses_verified_units_and_never_midnight_monthly_placeholder(app_fi
     assert monthly["totals"] == {"bags": "111"}
     day = get(client, "/salesperson-activity", salesperson_id=users["legacy"], metric="sales", **{
         "from": "2025-01-01", "to": "2025-01-01"})
-    assert day["coverage"] == "unavailable" and "totals" not in day
+    assert day["coverage"] == "unavailable" and day["coverage_reason"] == "sales_provenance_or_unit_unverified"
+    assert "totals" not in day
     annual = get(client, "/salesperson-activity", salesperson_id=users["person"], metric="sales", year="2025")
     assert annual["totals"] == {"bags": "16"} and annual["to"] == "2025-12-31"
 
@@ -147,7 +148,8 @@ def test_history_uses_stable_id_and_missing_history_stays_unavailable(app_fixtur
     # Current team membership without dated history cannot certify a past window.
     missing = get(client, "/salesperson-activity", salesperson_id=users["missing"],
                   metric="sales", **SINGLE)
-    assert missing["coverage"] == "unavailable" and "totals" not in missing
+    assert missing["coverage"] == "unavailable"
+    assert missing["coverage_reason"] == "membership_history_incomplete" and "totals" not in missing
     # Historical username is a mutable display label; the stable ID and full
     # effective-dated team assignment remain sufficient evidence.
     renamed = get(client, "/salesperson-activity", salesperson_id=users["person"],
@@ -188,7 +190,8 @@ def test_visits_followups_targets_and_catalog(app_fixture, monkeypatch):
     assert get(client, "/team-performance", metric="sales", **SINGLE)["reports"][0]["totals"] == {"bags": "12"}
     monkeypatch.setenv("RPL_BI_COVERAGE_FILE", str(manifest.parent / "no-file"))
     missing = get(client, "/salesperson-activity", salesperson_id=users["person"], metric="visits", **SINGLE)
-    assert missing["coverage"] == "unavailable" and "count" not in missing
+    assert missing["coverage"] == "unavailable" and missing["coverage_reason"] == "coverage_not_certified"
+    assert "count" not in missing
 
 
 def test_mustaqeem_client_through_fastapi_and_postgresql(app_fixture, monkeypatch):

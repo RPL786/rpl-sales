@@ -22,6 +22,8 @@ A data owner must certify the source coverage and stored quantity units before e
 
 Salesperson history is resolved by immutable `users.id`; the username stored on a historical row is a display snapshot and may differ after a rename. Every day in a requested person-level period must still have exactly one authorized effective-dated team assignment. Missing, overlapping or out-of-scope history remains unavailable. The API never substitutes the current team for missing historical membership. Visit totals reuse the Dashboard's existing completed-visit predicate: future plans do not count unless the record was entered after its meeting date in Pakistan time. Activities and follow-ups keep their separate date and status rules.
 
+Unavailable reports include one fixed `coverage_reason` code for sanitized operator diagnosis: `membership_history_incomplete`, `coverage_not_certified`, or `sales_provenance_or_unit_unverified`. These codes contain no row details or business figures and do not change the no-totals rule.
+
 Example coverage file using synthetic team ID 17
 
 ```json

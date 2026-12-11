@@ -214,9 +214,10 @@ def person_assignments(cur, person_id, teams, window):
     return ranges
 
 
-def partial(stamp, window, **context):
+def partial(stamp, window, *, reason, **context):
     return envelope(**context, **{"from": window[0].isoformat(), "to": window[1].isoformat()},
-                    timezone=ZONE, coverage="unavailable", data_as_of=stamp.isoformat(), data_is_stale=False)
+                    timezone=ZONE, coverage="unavailable", coverage_reason=reason,
+                    data_as_of=stamp.isoformat(), data_is_stale=False)
 
 
 def complete(report, **values):
@@ -306,8 +307,9 @@ def encode_amount(value):
 
 
 def metric_report(cur, metric, window, ranges, teams, manifest, stamp, *, name=None, **context):
-    base = partial(stamp, window, metric=metric, **context)
+    base = partial(stamp, window, metric=metric, reason="coverage_not_certified", **context)
     if not ranges:
+        base["coverage_reason"] = "membership_history_incomplete"
         return base
     totals = defaultdict(Decimal)
     count = 0
@@ -320,6 +322,7 @@ def metric_report(cur, metric, window, ranges, teams, manifest, stamp, *, name=N
             if metric == "sales":
                 quantities = sales(cur, teams[team_id], name, actual, config)
                 if quantities is None:
+                    base["coverage_reason"] = "sales_provenance_or_unit_unverified"
                     return base
                 pkr_covered = pkr_covered and "PKR" in quantities
                 for unit, value in quantities.items():
